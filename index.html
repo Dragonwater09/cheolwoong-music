@@ -1,0 +1,458 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <title>노래 찾아주는 철웅이</title>
+
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: linear-gradient(135deg, #dbeafe, #f5eaff);
+      font-family: Arial, sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+    }
+
+    .container {
+      background: white;
+      width: 100%;
+      max-width: 430px;
+      padding: 30px 24px;
+      border-radius: 25px;
+      text-align: center;
+      box-shadow: 0 10px 35px rgba(0,0,0,0.1);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .brand img {
+      width: 75px;
+      height: 75px;
+      object-fit: contain;
+    }
+
+    h1 {
+      color: #334c9b;
+      font-size: 23px;
+      margin: 0;
+    }
+
+    .subtitle {
+      color: #888;
+      font-size: 14px;
+      margin: 12px 0 25px;
+    }
+
+    .music-icon {
+      font-size: 65px;
+      margin: 20px 0;
+    }
+
+    .description {
+      color: #555;
+      font-size: 15px;
+      line-height: 1.7;
+    }
+
+    #timer {
+      font-size: 28px;
+      color: #526fe5;
+      font-weight: bold;
+      margin: 20px;
+    }
+
+    button {
+      width: 100%;
+      border: none;
+      padding: 16px;
+      border-radius: 14px;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+      margin-top: 12px;
+    }
+
+    #recordButton {
+      background: #526fe5;
+      color: white;
+    }
+
+    #stopButton {
+      background: #ef6262;
+      color: white;
+    }
+
+    #retryButton {
+      background: #e9edff;
+      color: #526fe5;
+      display: none;
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    #status {
+      margin-top: 22px;
+      color: #555;
+      font-size: 14px;
+      min-height: 25px;
+      line-height: 1.5;
+    }
+
+    .result {
+      display: none;
+      margin-top: 25px;
+      background: #f3f6ff;
+      padding: 20px;
+      border-radius: 16px;
+      text-align: left;
+    }
+
+    .result h2 {
+      color: #334c9b;
+      font-size: 19px;
+      text-align: center;
+    }
+
+    .result p {
+      color: #444;
+      line-height: 1.7;
+      word-break: break-word;
+    }
+
+    .song-link {
+      display: block;
+      text-align: center;
+      margin-top: 15px;
+      color: #526fe5;
+      font-weight: bold;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+
+    <div class="brand">
+      <img
+        src="https://drive.google.com/thumbnail?id=1OEcju07DwwNhTf7IVq2hM8S3egRSGl2n&sz=w300"
+        alt="철웅이">
+      <h1>🐻‍❄️ 노래 찾아주는 철웅이</h1>
+    </div>
+
+    <p class="subtitle">모르는 노래 찾아드려용</p>
+
+    <div class="music-icon">🎧</div>
+
+    <p class="description">
+      마이크에 대고 노래 불러보세요<br>
+      노래 제목이랑 가수 찾아드림
+    </p>
+
+    <div id="timer">00:00</div>
+
+    <button id="recordButton" onclick="startRecording()">
+      🎙️ 녹음
+    </button>
+
+    <button id="stopButton" onclick="stopRecording()" disabled>
+      ■ 녹음 종료
+    </button>
+
+    <div id="status">녹음 버튼을 눌러 시작하세요.</div>
+
+    <div id="result" class="result">
+      <h2>🎉 검색 결과</h2>
+
+      <p><strong>노래 제목:</strong> <span id="songTitle"></span></p>
+      <p><strong>가수:</strong> <span id="songArtist"></span></p>
+      <p><strong>앨범:</strong> <span id="songAlbum"></span></p>
+
+      <a id="songLink" class="song-link"
+         target="_blank" rel="noopener noreferrer">
+        노래 정보 더 보기
+      </a>
+    </div>
+
+    <button id="retryButton" onclick="resetApp()">
+      다시 검색
+    </button>
+
+  </div>
+
+<script>
+  const GAS_URL =
+    'https://script.google.com/macros/s/AKfycbxk-gRxbTs7GE165dGhLK-A2aU4hu5eddGSxTfFU024bWxACcOs24-vDfBRhN6udEBv/exec';
+
+  let audioContext;
+  let audioStream;
+  let processor;
+  let audioSource;
+  let recordedChunks = [];
+  let recordingTimer;
+  let seconds = 0;
+  let isRecording = false;
+
+  const recordButton = document.getElementById('recordButton');
+  const stopButton = document.getElementById('stopButton');
+  const statusText = document.getElementById('status');
+  const timer = document.getElementById('timer');
+
+  async function startRecording() {
+    try {
+      if (!navigator.mediaDevices ||
+          !navigator.mediaDevices.getUserMedia) {
+        throw new Error('HTTPS 환경에서 접속해 주세요.');
+      }
+
+      audioStream = await navigator.mediaDevices.getUserMedia({
+        audio: true
+      });
+
+      audioContext = new AudioContext();
+      await audioContext.resume();
+
+      recordedChunks = [];
+      seconds = 0;
+      isRecording = true;
+
+      audioSource = audioContext.createMediaStreamSource(audioStream);
+
+      processor = audioContext.createScriptProcessor(4096, 1, 1);
+
+      const silentGain = audioContext.createGain();
+      silentGain.gain.value = 0;
+
+      processor.onaudioprocess = function(event) {
+        if (!isRecording) return;
+
+        const input = event.inputBuffer.getChannelData(0);
+        recordedChunks.push(new Float32Array(input));
+      };
+
+      audioSource.connect(processor);
+      processor.connect(silentGain);
+      silentGain.connect(audioContext.destination);
+
+      recordButton.disabled = true;
+      stopButton.disabled = false;
+      statusText.textContent = '🎵 노래 듣는 중';
+      timer.textContent = '00:00';
+
+      recordingTimer = setInterval(() => {
+        seconds++;
+        timer.textContent =
+          '00:' + String(seconds).padStart(2, '0');
+
+        if (seconds >= 12) stopRecording();
+      }, 1000);
+
+    } catch (error) {
+      statusText.textContent = '마이크 사용 불가: ' + error.message;
+      stopStream();
+      recordButton.disabled = false;
+      stopButton.disabled = true;
+    }
+  }
+
+  async function stopRecording() {
+    if (!isRecording) return;
+
+    isRecording = false;
+    clearInterval(recordingTimer);
+
+    recordButton.disabled = true;
+    stopButton.disabled = true;
+    statusText.textContent = '🔎 노래 찾는 중';
+
+    const sampleRate = audioContext.sampleRate;
+
+    const totalLength = recordedChunks.reduce(
+      (sum, chunk) => sum + chunk.length, 0
+    );
+
+    const samples = new Float32Array(totalLength);
+    let offset = 0;
+
+    recordedChunks.forEach(chunk => {
+      samples.set(chunk, offset);
+      offset += chunk.length;
+    });
+
+    const wavBlob = encodeWav(samples, sampleRate);
+
+    stopStream();
+    await uploadRecording(wavBlob);
+  }
+
+  function encodeWav(samples, sampleRate) {
+    const buffer = new ArrayBuffer(44 + samples.length * 2);
+    const view = new DataView(buffer);
+
+    function writeString(offset, string) {
+      for (let i = 0; i < string.length; i++) {
+        view.setUint8(offset + i, string.charCodeAt(i));
+      }
+    }
+
+    writeString(0, 'RIFF');
+    view.setUint32(4, 36 + samples.length * 2, true);
+    writeString(8, 'WAVE');
+    writeString(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeString(36, 'data');
+    view.setUint32(40, samples.length * 2, true);
+
+    let position = 44;
+
+    for (let i = 0; i < samples.length; i++) {
+      const sample = Math.max(-1, Math.min(1, samples[i]));
+
+      view.setInt16(
+        position,
+        sample < 0 ? sample * 32768 : sample * 32767,
+        true
+      );
+
+      position += 2;
+    }
+
+    return new Blob([buffer], { type: 'audio/wav' });
+  }
+
+  function stopStream() {
+    if (processor) {
+      processor.disconnect();
+      processor = null;
+    }
+
+    if (audioSource) {
+      audioSource.disconnect();
+      audioSource = null;
+    }
+
+    if (audioStream) {
+      audioStream.getTracks().forEach(track => track.stop());
+      audioStream = null;
+    }
+
+    if (audioContext) {
+      audioContext.close();
+      audioContext = null;
+    }
+  }
+
+  async function uploadRecording(blob) {
+    if (!blob || blob.size <= 44) {
+      statusText.textContent = '녹음된 소리가 없습니다.';
+      recordButton.disabled = false;
+      document.getElementById('retryButton').style.display = 'block';
+      return;
+    }
+
+    if (blob.size > 10 * 1024 * 1024) {
+      statusText.textContent = '녹음 파일이 너무 큽니다.';
+      recordButton.disabled = false;
+      return;
+    }
+
+    try {
+      const reader = new FileReader();
+
+      reader.onload = async function() {
+        const base64Audio = reader.result.split(',')[1];
+
+        try {
+          const response = await fetch(GAS_URL, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'text/plain;charset=utf-8'
+            },
+            body: JSON.stringify({ audio: base64Audio }),
+            redirect: 'follow'
+          });
+
+          const data = await response.json();
+          showResult(data);
+
+        } catch (error) {
+          statusText.textContent =
+            '서버 응답을 읽지 못했습니다. 연결 설정을 확인해 주세요.';
+
+          recordButton.disabled = false;
+          document.getElementById('retryButton').style.display = 'block';
+        }
+      };
+
+      reader.readAsDataURL(blob);
+
+    } catch (error) {
+      statusText.textContent = error.message;
+      recordButton.disabled = false;
+    }
+  }
+
+  function showResult(data) {
+    if (!data.found) {
+      statusText.textContent = data.message;
+      recordButton.disabled = false;
+      document.getElementById('retryButton').style.display = 'block';
+      return;
+    }
+
+    document.getElementById('songTitle').textContent = data.title;
+    document.getElementById('songArtist').textContent = data.artist;
+    document.getElementById('songAlbum').textContent = data.album;
+
+    const link = document.getElementById('songLink');
+
+    if (data.link && /^https:\/\//i.test(data.link)) {
+      link.href = data.link;
+      link.style.display = 'block';
+    } else {
+      link.style.display = 'none';
+    }
+
+    document.getElementById('result').style.display = 'block';
+    statusText.textContent = '🎉 노래 발견';
+
+    document.getElementById('retryButton').style.display = 'block';
+  }
+
+  function resetApp() {
+    document.getElementById('result').style.display = 'none';
+    document.getElementById('retryButton').style.display = 'none';
+
+    recordButton.disabled = false;
+    stopButton.disabled = true;
+
+    statusText.textContent = '녹음 버튼을 눌러 시작하세요.';
+    timer.textContent = '00:00';
+
+    recordedChunks = [];
+  }
+</script>
+
+</body>
+</html>
